@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Robot - Imitador de Posturas</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0a1628 0%, #1a2f4f 100%);
+            color: white;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            transition: background 0.5s ease;
+        }
+
+        body.tpose {
+            background: linear-gradient(135deg, #0a4d0a 0%, #1a7f1a 100%);
+        }
+
+        body.arms-up {
+            background: linear-gradient(135deg, #4d0a0a 0%, #7f1a1a 100%);
+        }
+
+        body.sitting {
+            background: linear-gradient(135deg, #4d0a4d 0%, #7f1a7f 100%);
+        }
+
+        h1 {
+            font-size: clamp(1.5em, 5vw, 3em);
+            margin: 20px 0;
+            text-align: center;
+            text-shadow: 0 0 20px rgba(0, 255, 255, 0.8);
+            animation: glow 2s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow {
+            from {
+                text-shadow: 0 0 20px rgba(0, 255, 255, 0.8), 0 0 30px rgba(0, 255, 255, 0.6);
+            }
+            to {
+                text-shadow: 0 0 30px rgba(0, 255, 255, 1), 0 0 40px rgba(0, 255, 255, 0.8);
+            }
+        }
+
+        .container {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+            justify-content: center;
+            flex-wrap: wrap;
+            max-width: 1400px;
+            width: 100%;
+            padding: 0 10px;
+        }
+
+        .video-container {
+            position: relative;
+            border: 4px solid #00ffff;
+            border-radius: 15px;
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.6);
+            overflow: hidden;
+            background: #000;
+            width: 100%;
+            max-width: 480px;
+        }
+
+        #webcam {
+            display: block;
+            width: 100%;
+            height: auto;
+            aspect-ratio: 1 / 1;
+        }
+        
+        #webcam canvas {
+            width: 100% !important;
+            height: 100% !important;
+            display: block;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .robot-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .robot {
+            width: 100%;
+            max-width: 300px;
+            height: 400px;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .robot-head {
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, #00ffff 0%, #0080ff 100%);
+            border-radius: 10px;
+            position: relative;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.8);
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+
+        .robot-eye {
+            width: 15px;
+            height: 15px;
+            background: #fff;
+            border-radius: 50%;
+            position: absolute;
+            top: 25px;
+            box-shadow: 0 0 10px #fff;
+        }
+
+        .robot-eye.left {
+            left: 20px;
+        }
+
+        .robot-eye.right {
+            right: 20px;
+        }
+
+        .robot-mouth {
+            width: 30px;
+            height: 3px;
+            background: #fff;
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-radius: 2px;
+        }
+
+        .robot-body {
+            width: 100px;
+            height: 120px;
+            background: linear-gradient(135deg, #0080ff 0%, #0040ff 100%);
+            border-radius: 15px;
+            margin-top: 10px;
+            position: relative;
+            box-shadow: 0 0 20px rgba(0, 128, 255, 0.6);
+        }
+
+        .robot-arm {
+            width: 20px;
+            height: 80px;
+            background: linear-gradient(135deg, #00ffff 0%, #0080ff 100%);
+            border-radius: 10px;
+            position: absolute;
+            top: 10px;
+            transition: transform 0.3s ease;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+        }
+
+        .robot-arm.left {
+            left: -25px;
+            transform-origin: top center;
+        }
+
+        .robot-arm.right {
+            right: -25px;
+            transform-origin: top center;
+        }
+
+        .robot.neutral .robot-arm.left {
+            transform: rotate(0deg);
+        }
+
+        .robot.neutral .robot-arm.right {
+            transform: rotate(0deg);
+        }
+
+        .robot.tpose .robot-arm.left {
+            transform: rotate(-90deg);
+        }
+
+        .robot.tpose .robot-arm.right {
+            transform: rotate(90deg);
+        }
+
+        .robot.arms-up .robot-arm.left {
+            transform: rotate(-160deg);
+        }
+
+        .robot.arms-up .robot-arm.right {
+            transform: rotate(160deg);
+        }
+
+        .robot.left-arm-up .robot-arm.left {
+            transform: rotate(-160deg);
+        }
+
+        .robot.left-arm-up .robot-arm.right {
+            transform: rotate(0deg);
+        }
+
+        .robot.right-arm-up .robot-arm.left {
+            transform: rotate(0deg);
+        }
+
+        .robot.right-arm-up .robot-arm.right {
+            transform: rotate(160deg);
+        }
+
+        .robot.sitting {
+            transform: translateY(50px);
+        }
+
+        .robot.sitting .robot-body {
+            height: 80px;
+        }
+
+        .robot-legs {
+            display: flex;
+            gap: 10px;
+            margin-top: 5px;
+        }
+
+        .robot-leg {
+            width: 20px;
+            height: 60px;
+            background: linear-gradient(135deg, #0080ff 0%, #0040ff 100%);
+            border-radius: 10px;
+            box-shadow: 0 0 15px rgba(0, 128, 255, 0.5);
+            transition: height 0.3s ease;
+        }
+
+        .robot.sitting .robot-leg {
+            height: 40px;
+        }
+
+        .status {
+            background: rgba(0, 255, 255, 0.1);
+            border: 2px solid #00ffff;
+            border-radius: 10px;
+            padding: 15px 20px;
+            font-size: clamp(1em, 3vw, 1.5em);
+            text-align: center;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.4);
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .status-label {
+            font-size: 0.8em;
+            color: #00ffff;
+            margin-bottom: 10px;
+        }
+
+        .status-value {
+            font-size: 1.2em;
+            font-weight: bold;
+            text-transform: uppercase;
+            word-break: break-word;
+        }
+
+        button {
+            background: linear-gradient(135deg, #00ffff 0%, #0080ff 100%);
+            color: #0a1628;
+            border: none;
+            padding: 12px 30px;
+            font-size: clamp(1em, 2.5vw, 1.2em);
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.6);
+            transition: all 0.3s ease;
+            margin: 20px 0;
+            width: auto;
+            max-width: 90%;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.8);
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        footer {
+            margin-top: auto;
+            padding: 20px;
+            text-align: center;
+            color: #00ffff;
+            font-size: clamp(0.7em, 2vw, 0.9em);
+        }
+
+        .loading {
+            display: none;
+            color: #00ffff;
+            font-size: clamp(1em, 2.5vw, 1.2em);
+            margin: 20px 0;
+            padding: 0 10px;
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        /* Media Queries para móviles */
+        @media (max-width: 768px) {
+            body {
+                padding: 10px;
+            }
+
+            .container {
+                gap: 15px;
+            }
+
+            .robot {
+                height: 300px;
+                max-width: 250px;
+            }
+
+            .robot-head {
+                width: 60px;
+                height: 60px;
+            }
+
+            .robot-eye {
+                width: 12px;
+                height: 12px;
+                top: 18px;
+            }
+
+            .robot-eye.left {
+                left: 15px;
+            }
+
+            .robot-eye.right {
+                right: 15px;
+            }
+
+            .robot-body {
+                width: 80px;
+                height: 100px;
+            }
+
+            .robot-arm {
+                width: 16px;
+                height: 60px;
+            }
+
+            .robot-arm.left {
+                left: -20px;
+            }
+
+            .robot-arm.right {
+                right: -20px;
+            }
+
+            .robot-leg {
+                width: 16px;
+                height: 50px;
+            }
+
+            .video-container {
+                border-width: 3px;
+            }
+
+            canvas {
+                border-radius: 15px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            h1 {
+                margin: 10px 0;
+            }
+
+            .robot {
+                height: 250px;
+                max-width: 200px;
+            }
+
+            .robot-head {
+                width: 50px;
+                height: 50px;
+            }
+
+            .robot-eye {
+                width: 10px;
+                height: 10px;
+                top: 15px;
+            }
+
+            .robot-eye.left {
+                left: 12px;
+            }
+
+            .robot-eye.right {
+                right: 12px;
+            }
+
+            .robot-body {
+                width: 70px;
+                height: 80px;
+            }
+
+            .robot-arm {
+                width: 14px;
+                height: 50px;
+            }
+
+            .robot-arm.left {
+                left: -18px;
+            }
+
+            .robot-arm.right {
+                right: -18px;
+            }
+
+            .robot-leg {
+                width: 14px;
+                height: 40px;
+            }
+
+            .instructions {
+                font-size: 0.75em;
+                padding: 10px 15px;
+            }
+        }
+
+        .instructions {
+            background: rgba(0, 255, 255, 0.1);
+            border: 2px solid #00ffff;
+            border-radius: 10px;
+            padding: 15px 20px;
+            margin: 10px;
+            max-width: 600px;
+            width: calc(100% - 40px);
+            text-align: center;
+            font-size: clamp(0.8em, 2vw, 0.9em);
+            color: #00ffff;
+        }
+    </style>
+</head>
+<body>
+    <h1>🤖 Robot - Imitador de Posturas</h1>
+    
+    <div class="instructions">
+        ⚠️ Importante: Debes permitir el acceso a la cámara cuando Chrome lo solicite
+    </div>
+    
+    <button id="startBtn">Iniciar Cámara</button>
+    <div class="loading" id="loading">Cargando modelo...</div>
+    
+    <div class="container">
+        <div class="video-container">
+            <div id="webcam"></div>
+            <canvas id="canvas"></canvas>
+        </div>
+        
+        <div class="robot-container">
+            <div class="robot neutral" id="robot">
+                <div class="robot-head">
+                    <div class="robot-eye left"></div>
+                    <div class="robot-eye right"></div>
+                    <div class="robot-mouth"></div>
+                </div>
+                <div class="robot-body">
+                    <div class="robot-arm left"></div>
+                    <div class="robot-arm right"></div>
+                </div>
+                <div class="robot-legs">
+                    <div class="robot-leg"></div>
+                    <div class="robot-leg"></div>
+                </div>
+            </div>
+            
+            <div class="status">
+                <div class="status-label">Postura Detectada:</div>
+                <div class="status-value" id="statusText">Esperando...</div>
+            </div>
+        </div>
+    </div>
+    
+    <footer>
+        Proyecto Teachable Machine | Desarrollado por [Tu Nombre]
+    </footer>
+
+    <script>
+        const MODEL_URL = "https://teachablemachine.withgoogle.com/models/LcZUeG462/";
+        let model, webcam, ctx, maxPredictions;
+        let isRunning = false;
+        let currentStream = null;
+
+        const startBtn = document.getElementById('startBtn');
+        const loading = document.getElementById('loading');
+        const statusText = document.getElementById('statusText');
+        const robot = document.getElementById('robot');
+
+        // Limpiar cualquier stream anterior al cargar la página
+        window.addEventListener('load', async () => {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                console.log('Dispositivos disponibles:', devices.filter(d => d.kind === 'videoinput').length);
+            } catch (e) {
+                console.log('No se pudo enumerar dispositivos');
+            }
+        });
+
+        startBtn.addEventListener('click', init);
+
+        async function stopAllStreams() {
+            // Detener cualquier stream de video activo
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => {
+                    track.stop();
+                    console.log('Stream detenido:', track.label);
+                });
+                currentStream = null;
+            }
+            
+            // Detener webcam de teachable machine si existe
+            if (webcam && webcam.webcam) {
+                try {
+                    const stream = webcam.webcam.srcObject;
+                    if (stream) {
+                        stream.getTracks().forEach(track => track.stop());
+                    }
+                } catch (e) {
+                    console.log('No se pudo detener webcam anterior');
+                }
+            }
+        }
+
+        async function init() {
+            if (isRunning) return;
+            
+            startBtn.disabled = true;
+            loading.classList.add('active');
+            statusText.textContent = "Iniciando...";
+            
+            try {
+                // Detener cualquier stream anterior
+                await stopAllStreams();
+                
+                // Esperar un momento para que se libere la cámara
+                await new Promise(resolve => setTimeout(resolve, 500));
+                
+                loading.textContent = "Cargando modelo de IA...";
+                
+                const modelURL = MODEL_URL + "model.json";
+                const metadataURL = MODEL_URL + "metadata.json";
+
+                model = await tmPose.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                loading.textContent = "Activando cámara...";
+
+                const size = 480;
+                const flip = true;
+                webcam = new tmPose.Webcam(size, size, flip);
+                
+                // Configuración específica para evitar conflictos
+                await webcam.setup({ 
+                    facingMode: 'user',
+                    width: size,
+                    height: size
+                });
+                
+                await webcam.play();
+                
+                // Guardar referencia al stream
+                if (webcam.webcam && webcam.webcam.srcObject) {
+                    currentStream = webcam.webcam.srcObject;
+                }
+                
+                isRunning = true;
+                
+                const webcamContainer = document.getElementById("webcam");
+                webcamContainer.innerHTML = '';
+                webcamContainer.appendChild(webcam.canvas);
+                
+                const canvas = document.getElementById("canvas");
+                canvas.width = size;
+                canvas.height = size;
+                ctx = canvas.getContext("2d");
+
+                loading.classList.remove('active');
+                startBtn.textContent = "✓ Cámara Activa";
+                statusText.textContent = "Listo";
+                
+                window.requestAnimationFrame(loop);
+            } catch (error) {
+                console.error("Error al iniciar:", error);
+                loading.classList.remove('active');
+                
+                if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+                    statusText.textContent = "Permiso denegado";
+                    alert("⚠️ Debes permitir el acceso a la cámara.\n\n1. Haz clic en el ícono de cámara en la barra de direcciones\n2. Selecciona 'Permitir'\n3. Recarga la página");
+                } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
+                    statusText.textContent = "Cámara no encontrada";
+                    alert("⚠️ No se detectó ninguna cámara conectada.");
+                } else if (error.name === 'NotReadableError' || error.message.includes('Device in use')) {
+                    statusText.textContent = "Cámara en uso";
+                    alert("⚠️ La cámara está siendo usada por otra aplicación.\n\n1. Cierra otras pestañas o programas que usen la cámara\n2. Cierra otras aplicaciones como Zoom, Teams, Skype\n3. Recarga esta página\n4. Haz clic en 'Reintentar'");
+                } else {
+                    statusText.textContent = "Error al cargar";
+                    alert("⚠️ Error: " + error.message + "\n\nAsegúrate de:\n- Cerrar otras apps que usen la cámara\n- Tener conexión a internet\n- Permitir acceso a la cámara");
+                }
+                
+                startBtn.disabled = false;
+                startBtn.textContent = "Reintentar";
+            }
+        }
+        
+        // Limpiar al cerrar la página
+        window.addEventListener('beforeunload', stopAllStreams);
+
+        async function loop(timestamp) {
+            if (!isRunning) return;
+            webcam.update();
+            await predict();
+            window.requestAnimationFrame(loop);
+        }
+
+        async function predict() {
+            const { pose, posenetOutput } = await model.estimatePose(webcam.canvas);
+            const prediction = await model.predict(posenetOutput);
+
+            let maxProb = 0;
+            let detectedPose = "Neutral";
+            
+            // Mostrar todas las predicciones en consola para debug
+            console.clear();
+            console.log("=== PREDICCIONES ===");
+            for (let i = 0; i < maxPredictions; i++) {
+                console.log(`${prediction[i].className}: ${(prediction[i].probability * 100).toFixed(1)}%`);
+                if (prediction[i].probability > maxProb) {
+                    maxProb = prediction[i].probability;
+                    detectedPose = prediction[i].className;
+                }
+            }
+            console.log(`\nDetectado: ${detectedPose} (${(maxProb * 100).toFixed(1)}%)`);
+
+            if (maxProb > 0.6) {
+                updateRobotAndBackground(detectedPose);
+                statusText.textContent = detectedPose + ` (${(maxProb * 100).toFixed(0)}%)`;
+            } else {
+                statusText.textContent = "Esperando postura clara...";
+            }
+
+            drawPose(pose);
+        }
+
+        function updateRobotAndBackground(pose) {
+            robot.className = 'robot neutral';
+            document.body.className = '';
+            
+            const poseLower = pose.toLowerCase();
+            
+            console.log(`Analizando postura: "${pose}"`);
+            
+            // Detectar brazos específicos (más variaciones)
+            if (poseLower.includes('izquierdo') || poseLower.includes('izquierda') || 
+                poseLower.includes('left') || poseLower.includes('brazo izq')) {
+                robot.classList.add('left-arm-up');
+                document.body.classList.add('arms-up');
+                console.log('→ Robot: Brazo izquierdo arriba');
+            } else if (poseLower.includes('derecho') || poseLower.includes('derecha') || 
+                       poseLower.includes('right') || poseLower.includes('brazo der')) {
+                robot.classList.add('right-arm-up');
+                document.body.classList.add('arms-up');
+                console.log('→ Robot: Brazo derecho arriba');
+            } else if (poseLower.includes('t-pose') || poseLower.includes('tpose') || 
+                       poseLower.includes('t pose') || poseLower.includes('cruz')) {
+                robot.classList.add('tpose');
+                document.body.classList.add('tpose');
+                console.log('→ Robot: T-Pose');
+            } else if (poseLower.includes('brazos') || poseLower.includes('arms up') || 
+                       poseLower.includes('arriba') || poseLower.includes('ambos') ||
+                       poseLower.includes('dos brazos')) {
+                robot.classList.add('arms-up');
+                document.body.classList.add('arms-up');
+                console.log('→ Robot: Ambos brazos arriba');
+            } else if (poseLower.includes('sentado') || poseLower.includes('sitting') || 
+                       poseLower.includes('sit') || poseLower.includes('agachado')) {
+                robot.classList.add('sitting');
+                document.body.classList.add('sitting');
+                console.log('→ Robot: Sentado');
+            } else {
+                console.log('→ Robot: Posición neutral');
+            }
+        }
+
+        function drawPose(pose) {
+            if (!ctx || !webcam) return;
+            
+            ctx.clearRect(0, 0, webcam.canvas.width, webcam.canvas.height);
+            
+            if (pose) {
+                const minPartConfidence = 0.5;
+                
+                if (pose.keypoints) {
+                    for (let i = 0; i < pose.keypoints.length; i++) {
+                        const keypoint = pose.keypoints[i];
+                        if (keypoint.score > minPartConfidence) {
+                            ctx.beginPath();
+                            ctx.arc(keypoint.position.x, keypoint.position.y, 5, 0, 2 * Math.PI);
+                            ctx.fillStyle = "#00ffff";
+                            ctx.fill();
+                        }
+                    }
+                }
+                
+                if (pose.skeleton) {
+                    for (let i = 0; i < pose.skeleton.length; i++) {
+                        const [part1, part2] = pose.skeleton[i];
+                        if (part1.score > minPartConfidence && part2.score > minPartConfidence) {
+                            ctx.beginPath();
+                            ctx.moveTo(part1.position.x, part1.position.y);
+                            ctx.lineTo(part2.position.x, part2.position.y);
+                            ctx.strokeStyle = "#00ffff";
+                            ctx.lineWidth = 2;
+                            ctx.stroke();
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</body>
+</html>
